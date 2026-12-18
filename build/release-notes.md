@@ -13,3 +13,5 @@ This is Code - OSS, not Microsoft's Visual Studio Code: it has no Microsoft bran
 On macOS the app is not signed by a developer. After unzipping, run `xattr -dr com.apple.quarantine "Code - OSS.app"` once, or macOS will say it is damaged.
 
 Not made or endorsed by Microsoft.
+
+Made with [ModJolt](https://github.com/modjolt/modjolt), an open-source tool: you describe the feature you want in an app, Claude Code builds it, and ModJolt keeps it working when the app updates. [More mods like this one](https://github.com/modjolt/modjolt#real-requests-working-solutions).
