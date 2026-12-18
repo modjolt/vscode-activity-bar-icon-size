@@ -1,0 +1,127 @@
+# Builds Code - OSS (the open-source build of VS Code) from its source and the patch in this repository,
+# for Linux, macOS and Windows, tries each build, and only then makes the release.
+# Started by a tag, or by hand to build and try without a release.
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  VSCODE_SHA: b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97 # 1.151.0
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, platform: linux, arch: x64, out: VSCode-linux-x64 }
+          - { os: macos-15-intel, platform: darwin, arch: x64, out: VSCode-darwin-x64 }
+          - { os: windows-2025, platform: win32, arch: x64, out: VSCode-win32-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    defaults:
+      run: { shell: bash }
+    steps:
+      - name: Keep line endings as they are (Windows)
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: mod, persist-credentials: false }
+      - name: Get VS Code's source, 1.151.0, by commit
+        run: |
+          git init -q app
+          git -C app fetch -q --depth 1 https://github.com/microsoft/vscode.git "$VSCODE_SHA"
+          git -C app checkout -q FETCH_HEAD
+          test "$(git -C app rev-parse HEAD)" = "$VSCODE_SHA"
+      - name: Apply the patch
+        run: git -C app apply --whitespace=nowarn "$PWD/mod/activity-icon-size/patch.diff"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: '24.22.3' }
+      - name: Tools the native modules need
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q pkg-config libxkbfile-dev libkrb5-dev libgbm1 xvfb
+      - name: Install, as VS Code's own build does
+        working-directory: app
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # only to download Electron and ripgrep without a rate limit
+        run: |
+          corepack enable
+          for i in 1 2 3; do pnpm install --frozen-lockfile && break; [ $i = 3 ] && exit 1; sleep 30; done
+      # On Linux the mod's own checks run first, against the same source, in Chrome.
+      - name: The mod's own checks
+        if: runner.os == 'Linux'
+        working-directory: app
+        run: |
+          node build/next/build-fast.ts
+          export CHROME=/usr/bin/google-chrome MODJOLT_CHECKS="$GITHUB_WORKSPACE/mod/activity-icon-size/checks"
+          for mode in big compact stock; do node "$MODJOLT_CHECKS/activity-icon-size.mjs" $mode; done
+      # The Windows package step reads signatures with signtool, which the runner has in the Windows SDK.
+      - name: signtool on the PATH (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          d=$(ls -d "/c/Program Files (x86)/Windows Kits/10/bin/"10.*/x64 | sort -V | tail -1)
+          test -f "$d/signtool.exe"
+          cygpath -w "$d" >> "$GITHUB_PATH"
+      - name: Build the app
+        working-directory: app
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # the build downloads built-in extensions from GitHub
+        run: pnpm run gulp vscode-${{ matrix.platform }}-${{ matrix.arch }}-min
+      - name: Pack
+        run: |
+          mkdir dist
+          case ${{ matrix.platform }} in
+            linux) tar -czf dist/code-oss-activity-bar-icon-size-linux-x64.tar.gz -C . ${{ matrix.out }} ;;
+            darwin)
+              # Not signed by a developer: a signature made here, so that macOS starts it at all.
+              codesign --force --deep --sign - "${{ matrix.out }}/Code - OSS.app"
+              ditto -c -k --keepParent "${{ matrix.out }}/Code - OSS.app" dist/code-oss-activity-bar-icon-size-macos-x64.zip ;;
+            win32) 7z a -tzip -bd dist/code-oss-activity-bar-icon-size-windows-x64.zip ./${{ matrix.out }} > /dev/null ;;
+          esac
+          ls -l dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: github.ref_type == 'tag'
+        with: { subject-path: 'dist/*' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: 'dist-${{ matrix.platform }}', path: dist }
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, platform: linux }
+          - { os: macos-15-intel, platform: darwin }
+          - { os: windows-2025, platform: win32 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: 'dist-${{ matrix.platform }}', path: dist }
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q xvfb libgbm1
+      - run: bash build/try.sh dist
+  release:
+    if: github.ref_type == 'tag'
+    needs: try
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: dist-*, path: dist, merge-multiple: true }
+      - run: cd dist && sha256sum * | tee SHA256SUMS.txt
+      - run: gh release create "$TAG" dist/* --verify-tag --title "Code - OSS 1.151.0 with a size for the Activity Bar icons" --notes-file build/release-notes.md
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
