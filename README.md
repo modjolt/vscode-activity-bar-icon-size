@@ -11,6 +11,14 @@ Make the Activity Bar icons in [VS Code](https://github.com/microsoft/vscode) **
 
 [185 people asked for this](https://github.com/microsoft/vscode/issues/129771), and the request has been open since July 2021 (counted on 2026-12-18).
 
+**Get it.** Code - OSS 1.151.0 with this mod, next to your VS Code (your settings and extensions are not touched). On Linux x64:
+
+```bash
+curl -fsSL https://github.com/modjolt/vscode-activity-bar-icon-size/releases/download/v1/code-oss-activity-bar-icon-size-linux-x64.tar.gz | tar xz && ./VSCode-linux-x64/code-oss
+```
+
+Then set `"workbench.activityBar.iconSize": 36` (or any size from 12 to 48) in your settings. [All downloads](https://github.com/modjolt/vscode-activity-bar-icon-size/releases/latest): Linux x64, macOS (Intel; on Apple silicon it runs through Rosetta 2) and Windows x64. It is Code - OSS, not Microsoft's build: no Microsoft branding, telemetry or extension marketplace.
+
 **Asked for in** [vscode #129771](https://github.com/microsoft/vscode/issues/129771).
 
 ## Install
