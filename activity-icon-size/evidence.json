@@ -1,0 +1,16 @@
+{
+  "note": "Selected by the author for this page. A selection is not an approval: publishing needs the person's own approval of the exact plan, in their own terminal.",
+  "approved": [
+    {
+      "file": "evidence/activity-icon-size.png",
+      "alt": "Two VS Code windows side by side: the default Activity Bar with 24 px icons, and with workbench.activityBar.iconSize 36, bigger icons in a wider bar",
+      "approved": true,
+      "size": 100238,
+      "sha256": "820d8aa13f974b0cdf57e8a5b6f2c9c97fe1683f6103af2d977877afa19eafd5",
+      "record": {
+        "content": "33d7fb49028dddc8ed688da6f58176f5ca3c268ed1c3ac46fccae7f9de6204ce",
+        "date": "2026-12-18"
+      }
+    }
+  ]
+}

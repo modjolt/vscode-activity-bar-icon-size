@@ -1,0 +1,112 @@
+diff --git a/src/vs/workbench/browser/parts/activitybar/activitybarPart.ts b/src/vs/workbench/browser/parts/activitybar/activitybarPart.ts
+index ae0a09c34ce2c4d36089947c6e9c0e144b8509c1..4200d54ca4ad7172968f67e63be0b7127068b661 100644
+--- a/src/vs/workbench/browser/parts/activitybar/activitybarPart.ts
++++ b/src/vs/workbench/browser/parts/activitybar/activitybarPart.ts
+@@ -104,8 +104,34 @@ export class ActivitybarPart extends Part {
+ 
+ 	//#endregion
+ 
++	/** The icon size set with `workbench.activityBar.iconSize`, or undefined to use the size of the Activity Bar Size option. */
++	private _configuredIconSize: number | undefined;
++
++	private readConfiguredIconSize(): number | undefined {
++		const value = this.configurationService.getValue<unknown>(LayoutSettings.ACTIVITY_BAR_ICON_SIZE);
++		return typeof value === 'number' && value >= 12 ? Math.min(Math.round(value), 48) : undefined;
++	}
++
++	private get defaultIconSize(): number {
++		return this._isCompact ? ActivitybarPart.COMPACT_ICON_SIZE : ActivitybarPart.ICON_SIZE;
++	}
++
++	/** The size the icons are drawn at. */
++	private get iconSize(): number {
++		return this._configuredIconSize ?? this.defaultIconSize;
++	}
++
++	/** How much bigger than the default icons a size is: the bar and its items grow by that much, never shrink. */
++	private get iconGrowth(): number {
++		return Math.max(0, this.iconSize - this.defaultIconSize);
++	}
++
+ 	/** The intrinsic activity bar width (excludes any floating gutter). */
+ 	private get baseWidth(): number {
++		return this.defaultBaseWidth + this.iconGrowth;
++	}
++
++	private get defaultBaseWidth(): number {
+ 		if (this.layoutService.isFloatingPanelsEnabled()) {
+ 			if (this._isCompact) {
+ 				return ActivitybarPart.FLOATING_COMPACT_ACTIVITYBAR_WIDTH;
+@@ -117,6 +143,10 @@ export class ActivitybarPart extends Part {
+ 
+ 	/** The action (item) height that drives visible item sizing. */
+ 	private get actionHeight(): number {
++		return this.defaultActionHeight + this.iconGrowth;
++	}
++
++	private get defaultActionHeight(): number {
+ 		if (this._isCompact) {
+ 			return ActivitybarPart.COMPACT_ACTION_HEIGHT;
+ 		}
+@@ -192,10 +222,12 @@ export class ActivitybarPart extends Part {
+ 		super(Parts.ACTIVITYBAR_PART, { hasTitle: false }, themeService, storageService, layoutService);
+ 
+ 		this._isCompact = this.configurationService.getValue<boolean>(LayoutSettings.ACTIVITY_BAR_COMPACT) ?? false;
++		this._configuredIconSize = this.readConfiguredIconSize();
+ 
+ 		this._register(this.configurationService.onDidChangeConfiguration(e => {
+-			if (e.affectsConfiguration(LayoutSettings.ACTIVITY_BAR_COMPACT)) {
++			if (e.affectsConfiguration(LayoutSettings.ACTIVITY_BAR_COMPACT) || e.affectsConfiguration(LayoutSettings.ACTIVITY_BAR_ICON_SIZE)) {
+ 				this._isCompact = this.configurationService.getValue<boolean>(LayoutSettings.ACTIVITY_BAR_COMPACT) ?? false;
++				this._configuredIconSize = this.readConfiguredIconSize();
+ 				this.updateCompactStyle();
+ 				this.recreateCompositeBar();
+ 				this._onDidChange.fire(undefined); // Signal grid that size constraints changed
+@@ -241,7 +273,7 @@ export class ActivitybarPart extends Part {
+ 			this.element.style.setProperty('--activity-bar-width', `${this.baseWidth}px`);
+ 			this.element.style.setProperty('--activity-bar-action-height', `${this.actionHeight}px`);
+ 			this.element.style.setProperty('--activity-bar-action-gap', `${this.actionGap}px`);
+-			this.element.style.setProperty('--activity-bar-icon-size', `${this._isCompact ? ActivitybarPart.COMPACT_ICON_SIZE : ActivitybarPart.ICON_SIZE}px`);
++			this.element.style.setProperty('--activity-bar-icon-size', `${this.iconSize}px`);
+ 		}
+ 	}
+ 
+@@ -262,7 +294,7 @@ export class ActivitybarPart extends Part {
+ 
+ 	private createCompositeBar(): PaneCompositeBar {
+ 		const compositeSize = this.compositeSize;
+-		const iconSize = this._isCompact ? ActivitybarPart.COMPACT_ICON_SIZE : ActivitybarPart.ICON_SIZE;
++		const iconSize = this.iconSize;
+ 
+ 		return this.instantiationService.createInstance(ActivityBarCompositeBar, this.location, {
+ 			partContainerClass: 'activitybar',
+diff --git a/src/vs/workbench/browser/workbench.contribution.ts b/src/vs/workbench/browser/workbench.contribution.ts
+index 6ca368944787292d9b3aba5ea4d673101acabd77..32ad5f27d85151ade6189b25a636fa39fe2ccfa7 100644
+--- a/src/vs/workbench/browser/workbench.contribution.ts
++++ b/src/vs/workbench/browser/workbench.contribution.ts
+@@ -727,6 +727,13 @@ const registry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Con
+ 				'markdownDescription': localize({ comment: ['This is the description for a setting'], key: 'activityBarAutoHide' }, "Controls whether the Activity Bar is automatically hidden when there is only one view container to show. This applies to the Primary Side Bar when {0} is set to {1} or {2}, and to the Secondary Side Bar regardless of {0}.", '`#workbench.activityBar.location#`', '`top`', '`bottom`'),
+ 				agentsWindow: { default: false, readOnly: true },
+ 			},
++			[LayoutSettings.ACTIVITY_BAR_ICON_SIZE]: {
++				'type': 'number',
++				'default': 0,
++				'minimum': 0,
++				'maximum': 48,
++				'markdownDescription': localize('activityBarIconSize', "Controls the size of the icons in the Activity Bar, in pixels, from 12 to 48. The bar and its items grow to fit bigger icons. `0` uses the size that {0} sets.", '`#workbench.activityBar.compact#`'),
++			},
+ 			[LayoutSettings.ACTIVITY_BAR_COMPACT]: {
+ 				'type': 'boolean',
+ 				'default': false,
+diff --git a/src/vs/workbench/services/layout/browser/layoutService.ts b/src/vs/workbench/services/layout/browser/layoutService.ts
+index 6ef6ef0388b4fe69c6a17cd523ac1b9824c5f1e7..accf2dd3477235d08dd212f8cfacef116af820d1 100644
+--- a/src/vs/workbench/services/layout/browser/layoutService.ts
++++ b/src/vs/workbench/services/layout/browser/layoutService.ts
+@@ -47,6 +47,7 @@ export const enum LayoutSettings {
+ 	ACTIVITY_BAR_LOCATION = 'workbench.activityBar.location',
+ 	ACTIVITY_BAR_AUTO_HIDE = 'workbench.activityBar.autoHide',
+ 	ACTIVITY_BAR_COMPACT = 'workbench.activityBar.compact',
++	ACTIVITY_BAR_ICON_SIZE = 'workbench.activityBar.iconSize',
+ 	EDITOR_TABS_MODE = 'workbench.editor.showTabs',
+ 	EDITOR_ACTIONS_LOCATION = 'workbench.editor.editorActionsLocation',
+ 	COMMAND_CENTER = 'window.commandCenter',
